@@ -94,7 +94,9 @@ flutter:
 flutter_launcher_icons:
   android: "launcher_icon"
   ios: true
+  remove_alpha_ios: true
   image_path: "assets/images/Gemini_Generated_Image_3a8l5z3a8l5z3a8l-2.png"
+
   web:
     generate: true
     image_path: "assets/images/Gemini_Generated_Image_3a8l5z3a8l5z3a8l-2.png"
