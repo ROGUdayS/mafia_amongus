@@ -1,0 +1,215 @@
+import 'package:flutter/material.dart';
+import 'package:firebase_database/firebase_database.dart';
+import 'dart:math';
+
+class LobbyScreen extends StatefulWidget {
+  final bool isHost;
+  final int mafiaCount;
+  final bool hasDetective;
+  final String? roomCode;
+
+  const LobbyScreen({
+    super.key,
+    required this.isHost,
+    this.mafiaCount = 1,
+    this.hasDetective = false,
+    this.roomCode,
+  });
+
+  @override
+  State<LobbyScreen> createState() => _LobbyScreenState();
+}
+
+class _LobbyScreenState extends State<LobbyScreen> {
+  late String _currentRoomCode;
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentRoomCode = widget.roomCode ?? 'ERROR';
+    if (!widget.isHost) {
+      // Defer execution until after the first frame to ensure context is available
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _joinRoom();
+      });
+    } else {
+      _isLoading = false;
+    }
+  }
+
+  Future<void> _joinRoom() async {
+    try {
+      final roomRef = FirebaseDatabase.instance.ref('sessions/$_currentRoomCode');
+      final event = await roomRef.once();
+
+      if (!event.snapshot.exists) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Room not found!')));
+        Navigator.pop(context);
+        return;
+      }
+
+      // Add player to the RTDB
+      final playerName = 'Player ${Random().nextInt(1000)}'; 
+      
+      await roomRef.child('players').push().set({
+        'name': playerName, 
+        'role': 'citizen', 
+        'isAlive': true
+      });
+
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error joining: $e')));
+        Navigator.pop(context);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final themeColor = widget.isHost ? const Color(0xFFFFD700) : const Color(0xFFC0C0C0);
+
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        title: Text(widget.isHost ? 'GOD LOBBY' : 'CITY LOBBY', style: TextStyle(color: themeColor, fontWeight: FontWeight.bold)),
+        backgroundColor: Colors.black,
+        iconTheme: IconThemeData(color: themeColor),
+        actions: [
+          if (widget.isHost)
+            IconButton(
+              icon: const Icon(Icons.settings),
+              onPressed: () {
+                // Show settings summary
+              },
+            )
+        ],
+      ),
+      body: _isLoading 
+          ? Center(child: CircularProgressIndicator(color: themeColor)) 
+          : Padding(
+              padding: const EdgeInsets.all(24.0),
+              child: Column(
+                children: [
+                  // Room Code Display
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: Colors.grey[900],
+                      borderRadius: BorderRadius.circular(15),
+                      border: Border.all(color: themeColor, width: 2),
+                    ),
+                    child: Column(
+                      children: [
+                        Text('INVITE CODE', style: TextStyle(color: Colors.grey[400], fontSize: 14)),
+                        const SizedBox(height: 10),
+                        SelectableText(
+                          _currentRoomCode,
+                          style: TextStyle(
+                            color: themeColor,
+                            fontSize: 36,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 8,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 40),
+
+                  // Players List
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: StreamBuilder<DatabaseEvent>(
+                      stream: FirebaseDatabase.instance.ref('sessions/$_currentRoomCode').onValue,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+                          return const Text('Loading players...', style: TextStyle(color: Colors.white));
+                        }
+                        
+                        if (snapshot.hasError || !snapshot.hasData || snapshot.data!.snapshot.value == null) {
+                           return const Text('Waiting for players...', style: TextStyle(color: Colors.grey));
+                        }
+
+                        // Parse Data
+                        final data = snapshot.data!.snapshot.value as Map<dynamic, dynamic>;
+                        final playersMap = data['players'] as Map<dynamic, dynamic>? ?? {};
+                        
+                        final players = playersMap.values.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'CONNECTED PLAYERS (${players.length})',
+                              style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              height: 300, // Fixed height for list
+                              child: ListView.builder(
+                                itemCount: players.length,
+                                itemBuilder: (context, index) {
+                                  final player = players[index];
+                                  return Container(
+                                    margin: const EdgeInsets.only(bottom: 10),
+                                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+                                    decoration: BoxDecoration(
+                                      color: Colors.grey[850],
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          player['role'] == 'host' ? Icons.star : Icons.person,
+                                          color: player['role'] == 'host' ? const Color(0xFFFFD700) : Colors.white,
+                                        ),
+                                        const SizedBox(width: 15),
+                                        Text(
+                                          player['name'] ?? 'Unknown',
+                                          style: const TextStyle(color: Colors.white, fontSize: 16),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+
+                  // Start Game Button (Host Only)
+                  if (widget.isHost)
+                    SizedBox(
+                      width: double.infinity,
+                      height: 55,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFB71C1C),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        onPressed: () {
+                          // TODO: Start Game Logic
+                        },
+                        child: const Text('START GAME', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                      ),
+                    )
+                  else
+                    const Text('Waiting for God to start the game...', style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
+                ],
+              ),
+            ),
+    );
+  }
+}

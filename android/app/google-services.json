@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1024754889210",
+    "project_id": "mafia-among-us",
+    "storage_bucket": "mafia-among-us.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1024754889210:android:aabc7ce7fa610204aa3443",
+        "android_client_info": {
+          "package_name": "com.example.mafia_amongus"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBM4lFyabrTFJCl1x1VlqEun14Im6tlFFM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
