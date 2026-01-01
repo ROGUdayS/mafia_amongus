@@ -60,13 +60,18 @@ class _GodGameScreenState extends State<GodGameScreen> {
 
     if (audioPath.isNotEmpty) {
       try {
+        // Pre-load the source
+        await _audioPlayer.setSource(
+          AssetSource(audioPath.replaceFirst('assets/', '')),
+        );
+
         await Future.delayed(const Duration(seconds: 3)); // Wait for 3 seconds
         if (!mounted) return;
 
         setState(() => _isAudioPlaying = true);
-        await _audioPlayer.play(
-          AssetSource(audioPath.replaceFirst('assets/', '')),
-        );
+
+        // Start playing
+        await _audioPlayer.resume();
 
         _audioSubscription = _audioPlayer.onPlayerComplete.listen((event) {
           if (mounted) {
