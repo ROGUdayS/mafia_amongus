@@ -43,6 +43,11 @@ class _LobbyScreenState extends State<LobbyScreen> {
       });
     } else {
       _isLoading = false;
+      // Ensure session is removed if host disconnects unexpectedly
+      FirebaseDatabase.instance
+          .ref('sessions/$_currentRoomCode')
+          .onDisconnect()
+          .remove();
       _findHostRef();
     }
   }
