@@ -162,6 +162,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
           builder: (context) => GodGameScreen(
             mafiaCount: _mafiaCount,
             hasDetective: _hasDetective,
+            roomCode: _currentRoomCode,
           ),
         ),
       );

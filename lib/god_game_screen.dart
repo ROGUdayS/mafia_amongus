@@ -1,16 +1,20 @@
+import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:firebase_database/firebase_database.dart';
 import 'services/voice_of_god_service.dart';
 import 'widgets/voice_visualizer.dart';
 
 class GodGameScreen extends StatefulWidget {
   final int mafiaCount;
   final bool hasDetective;
+  final String roomCode;
 
   const GodGameScreen({
     super.key,
     required this.mafiaCount,
     required this.hasDetective,
+    required this.roomCode,
   });
 
   @override
@@ -19,17 +23,25 @@ class GodGameScreen extends StatefulWidget {
 
 class _GodGameScreenState extends State<GodGameScreen> {
   final AudioPlayer _audioPlayer = AudioPlayer();
+  StreamSubscription? _audioSubscription;
   bool _isAudioPlaying = false;
   String _narrationText = "";
 
   @override
   void initState() {
     super.initState();
+    // Ensure session is removed if host disconnects from this screen
+    FirebaseDatabase.instance
+        .ref('sessions/${widget.roomCode}')
+        .onDisconnect()
+        .remove();
     _playVoiceOfGod();
   }
 
   @override
+  @override
   void dispose() {
+    _audioSubscription?.cancel();
     _audioPlayer.dispose();
     super.dispose();
   }
@@ -55,7 +67,7 @@ class _GodGameScreenState extends State<GodGameScreen> {
           AssetSource(audioPath.replaceFirst('assets/', '')),
         );
 
-        _audioPlayer.onPlayerComplete.listen((event) {
+        _audioSubscription = _audioPlayer.onPlayerComplete.listen((event) {
           if (mounted) {
             setState(() => _isAudioPlaying = false);
           }

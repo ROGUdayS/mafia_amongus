@@ -19,6 +19,21 @@ class _VoiceVisualizerState extends State<VoiceVisualizer>
       vsync: this,
       duration: const Duration(milliseconds: 1000),
     )..repeat(reverse: true);
+    if (!widget.isPlaying) {
+      _controller.stop();
+    }
+  }
+
+  @override
+  void didUpdateWidget(VoiceVisualizer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isPlaying != oldWidget.isPlaying) {
+      if (widget.isPlaying) {
+        _controller.repeat(reverse: true);
+      } else {
+        _controller.stop();
+      }
+    }
   }
 
   @override
@@ -28,13 +43,8 @@ class _VoiceVisualizerState extends State<VoiceVisualizer>
   }
 
   @override
+  @override
   Widget build(BuildContext context) {
-    if (!widget.isPlaying) {
-      _controller.stop();
-    } else {
-      if (!_controller.isAnimating) _controller.repeat(reverse: true);
-    }
-
     return SizedBox(
       height: 100,
       width: double.infinity,
