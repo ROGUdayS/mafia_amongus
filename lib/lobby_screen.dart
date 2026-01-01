@@ -50,6 +50,13 @@ class _LobbyScreenState extends State<LobbyScreen> {
     }
   }
 
+  int get _minCitizensRequired {
+    int min = 5; // Base: 1 Mafia + 1 Healer (implied) + 3 Villagers
+    if (_mafiaCount == 2) min += 2;
+    if (_hasDetective) min += 1;
+    return min;
+  }
+
   Future<void> _saveSession() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('session_room_code', _currentRoomCode);
@@ -273,352 +280,354 @@ class _LobbyScreenState extends State<LobbyScreen> {
         ),
         body: _isLoading
             ? Center(child: CircularProgressIndicator(color: themeColor))
-            : Column(
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(24.0),
-                      child: Column(
-                        children: [
-                          // Room Code Display
-                          Container(
-                            padding: const EdgeInsets.all(20),
-                            decoration: BoxDecoration(
-                              color: Colors.grey[900],
-                              borderRadius: BorderRadius.circular(15),
-                              border: Border.all(color: themeColor, width: 2),
-                            ),
-                            child: Column(
-                              children: [
-                                Text(
-                                  'INVITE CODE',
-                                  style: TextStyle(
-                                    color: Colors.grey[400],
-                                    fontSize: 14,
+            : StreamBuilder<DatabaseEvent>(
+                stream: FirebaseDatabase.instance
+                    .ref('sessions/$_currentRoomCode')
+                    .onValue,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return Center(
+                      child: Text(
+                        'Error: ${snapshot.error}',
+                        style: const TextStyle(color: Colors.red),
+                      ),
+                    );
+                  }
+
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return Center(
+                      child: CircularProgressIndicator(color: themeColor),
+                    );
+                  }
+
+                  // 1. Check if room exists
+                  if (!snapshot.hasData ||
+                      snapshot.data!.snapshot.value == null) {
+                    if (!widget.isHost && mounted) {
+                      // Only schedule navigation if not host
+                      // (Host handles their own exit usually, or this triggers on session delete)
+                      // But use a post frame callback to avoid build conflicts
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Lobby disbanded.')),
+                          );
+                          Navigator.of(context).pop();
+                        }
+                      });
+                    }
+                    return const Center(
+                      child: Text(
+                        'Lobby Disbanded',
+                        style: TextStyle(color: Colors.white),
+                      ),
+                    );
+                  }
+
+                  // 2. Parse Data
+                  final data =
+                      snapshot.data!.snapshot.value as Map<dynamic, dynamic>;
+                  final playersMap =
+                      data['players'] as Map<dynamic, dynamic>? ?? {};
+                  final players = playersMap.values
+                      .map((e) => Map<String, dynamic>.from(e as Map))
+                      .toList();
+
+                  // 3. Calculate Start Eligibility
+                  final citizens = players
+                      .where((p) => p['role'] != 'host')
+                      .length;
+                  final canStart = citizens >= _minCitizensRequired;
+
+                  return Column(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(24.0),
+                          child: Column(
+                            children: [
+                              // Room Code
+                              Container(
+                                padding: const EdgeInsets.all(20),
+                                decoration: BoxDecoration(
+                                  color: Colors.grey[900],
+                                  borderRadius: BorderRadius.circular(15),
+                                  border: Border.all(
+                                    color: themeColor,
+                                    width: 2,
                                   ),
                                 ),
-                                const SizedBox(height: 10),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    SelectableText(
-                                      _currentRoomCode,
-                                      style: TextStyle(
-                                        color: themeColor,
-                                        fontSize: 36,
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: 8,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    IconButton(
-                                      icon: Icon(Icons.copy, color: themeColor),
-                                      onPressed: () {
-                                        Clipboard.setData(
-                                          ClipboardData(text: _currentRoomCode),
-                                        );
-                                        ScaffoldMessenger.of(
-                                          context,
-                                        ).showSnackBar(
-                                          const SnackBar(
-                                            content: Text('Room code copied!'),
-                                          ),
-                                        );
-                                      },
-                                      tooltip: 'Copy Code',
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-
-                          const SizedBox(height: 30),
-
-                          // HOST CONTROLS (Settings)
-                          if (widget.isHost) ...[
-                            const Align(
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                'GAME SETTINGS',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 1.2,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 15),
-                            Container(
-                              padding: const EdgeInsets.all(15),
-                              decoration: BoxDecoration(
-                                color: Colors.grey[850],
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Column(
-                                children: [
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      const Text(
-                                        'Mafias:',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 16,
-                                        ),
-                                      ),
-                                      Row(
-                                        children: [
-                                          _buildOptionBtn(
-                                            '1',
-                                            _mafiaCount == 1,
-                                            () {
-                                              setState(() => _mafiaCount = 1);
-                                              _updateSettings();
-                                            },
-                                          ),
-                                          const SizedBox(width: 10),
-                                          _buildOptionBtn(
-                                            '2',
-                                            _mafiaCount == 2,
-                                            () {
-                                              setState(() => _mafiaCount = 2);
-                                              _updateSettings();
-                                            },
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 15),
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      const Text(
-                                        'Detective:',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 16,
-                                        ),
-                                      ),
-                                      Row(
-                                        children: [
-                                          _buildOptionBtn(
-                                            'YES',
-                                            _hasDetective,
-                                            () {
-                                              setState(
-                                                () => _hasDetective = true,
-                                              );
-                                              _updateSettings();
-                                            },
-                                          ),
-                                          const SizedBox(width: 10),
-                                          _buildOptionBtn(
-                                            'NO',
-                                            !_hasDetective,
-                                            () {
-                                              setState(
-                                                () => _hasDetective = false,
-                                              );
-                                              _updateSettings();
-                                            },
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 30),
-                          ],
-
-                          // Players List
-                          // ... (rest of the build method)
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: StreamBuilder<DatabaseEvent>(
-                              stream: FirebaseDatabase.instance
-                                  .ref('sessions/$_currentRoomCode')
-                                  .onValue,
-                              builder: (context, snapshot) {
-                                if (snapshot.hasError) {
-                                  return Text(
-                                    'Error: ${snapshot.error}',
-                                    style: const TextStyle(color: Colors.red),
-                                  );
-                                }
-
-                                if (snapshot.connectionState ==
-                                    ConnectionState.waiting) {
-                                  return const Text(
-                                    'Loading players...',
-                                    style: TextStyle(color: Colors.white),
-                                  );
-                                }
-
-                                // Check if room was deleted (value is null)
-                                if (!snapshot.hasData ||
-                                    snapshot.data!.snapshot.value == null) {
-                                  if (!widget.isHost) {
-                                    // Schedule forced exit for players
-                                    WidgetsBinding.instance.addPostFrameCallback(
-                                      (_) {
-                                        if (mounted) {
-                                          ScaffoldMessenger.of(
-                                            context,
-                                          ).showSnackBar(
-                                            const SnackBar(
-                                              content: Text(
-                                                'Host has disbanded the lobby.',
-                                              ),
-                                            ),
-                                          );
-                                          Navigator.of(context).pop();
-                                        }
-                                      },
-                                    );
-                                    return const Center(
-                                      child: Text(
-                                        'Disbanding...',
-                                        style: TextStyle(color: Colors.white),
-                                      ),
-                                    );
-                                  }
-                                  return const Text(
-                                    'Waiting for players...',
-                                    style: TextStyle(color: Colors.grey),
-                                  );
-                                }
-
-                                // Parse Data
-                                final data =
-                                    snapshot.data!.snapshot.value
-                                        as Map<dynamic, dynamic>;
-                                final playersMap =
-                                    data['players'] as Map<dynamic, dynamic>? ??
-                                    {};
-
-                                final players = playersMap.values
-                                    .map(
-                                      (e) =>
-                                          Map<String, dynamic>.from(e as Map),
-                                    )
-                                    .toList();
-
-                                return Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                child: Column(
                                   children: [
                                     Text(
-                                      'CONNECTED PLAYERS (${players.length})',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.bold,
+                                      'INVITE CODE',
+                                      style: TextStyle(
+                                        color: Colors.grey[400],
+                                        fontSize: 14,
                                       ),
                                     ),
                                     const SizedBox(height: 10),
-                                    SizedBox(
-                                      height: 300, // Fixed height for list
-                                      child: ListView.builder(
-                                        itemCount: players.length,
-                                        itemBuilder: (context, index) {
-                                          final player = players[index];
-                                          return Container(
-                                            margin: const EdgeInsets.only(
-                                              bottom: 10,
-                                            ),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 20,
-                                              vertical: 15,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: Colors.grey[850],
-                                              borderRadius:
-                                                  BorderRadius.circular(10),
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                Icon(
-                                                  player['role'] == 'host'
-                                                      ? Icons.star
-                                                      : Icons.person,
-                                                  color:
-                                                      player['role'] == 'host'
-                                                      ? const Color(0xFFFFD700)
-                                                      : Colors.white,
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        SelectableText(
+                                          _currentRoomCode,
+                                          style: TextStyle(
+                                            color: themeColor,
+                                            fontSize: 36,
+                                            fontWeight: FontWeight.w900,
+                                            letterSpacing: 8,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        IconButton(
+                                          icon: Icon(
+                                            Icons.copy,
+                                            color: themeColor,
+                                          ),
+                                          onPressed: () {
+                                            Clipboard.setData(
+                                              ClipboardData(
+                                                text: _currentRoomCode,
+                                              ),
+                                            );
+                                            ScaffoldMessenger.of(
+                                              context,
+                                            ).showSnackBar(
+                                              const SnackBar(
+                                                content: Text(
+                                                  'Room code copied!',
                                                 ),
-                                                const SizedBox(width: 15),
-                                                Text(
-                                                  player['name'] ?? 'Unknown',
-                                                  style: const TextStyle(
-                                                    color: Colors.white,
-                                                    fontSize: 16,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          );
-                                        },
-                                      ),
+                                              ),
+                                            );
+                                          },
+                                          tooltip: 'Copy Code',
+                                        ),
+                                      ],
                                     ),
                                   ],
-                                );
-                              },
-                            ),
-                          ),
-                          const SizedBox(
-                            height: 20,
-                          ), // Add some spacing at the end of scroll content
-                        ],
-                      ),
-                    ),
-                  ),
+                                ),
+                              ),
 
-                  // Start Game Button (Host Only) - Fixed at bottom
-                  SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24.0),
-                      child: widget.isHost
-                          ? SizedBox(
-                              width: double.infinity,
-                              height: 55,
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFFB71C1C),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
+                              const SizedBox(height: 30),
+
+                              // Settings (Host Only)
+                              if (widget.isHost) ...[
+                                const Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    'GAME SETTINGS',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      letterSpacing: 1.2,
+                                    ),
                                   ),
                                 ),
-                                onPressed: () {
-                                  _startGame(context);
-                                },
-                                child: const Text(
-                                  'START GAME',
-                                  style: TextStyle(
+                                const SizedBox(height: 15),
+                                Container(
+                                  padding: const EdgeInsets.all(15),
+                                  decoration: BoxDecoration(
+                                    color: Colors.grey[850],
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          const Text(
+                                            'Mafias:',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 16,
+                                            ),
+                                          ),
+                                          Row(
+                                            children: [
+                                              _buildOptionBtn(
+                                                '1',
+                                                _mafiaCount == 1,
+                                                () {
+                                                  setState(
+                                                    () => _mafiaCount = 1,
+                                                  );
+                                                  _updateSettings();
+                                                },
+                                              ),
+                                              const SizedBox(width: 10),
+                                              _buildOptionBtn(
+                                                '2',
+                                                _mafiaCount == 2,
+                                                () {
+                                                  setState(
+                                                    () => _mafiaCount = 2,
+                                                  );
+                                                  _updateSettings();
+                                                },
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 15),
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          const Text(
+                                            'Detective:',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 16,
+                                            ),
+                                          ),
+                                          Row(
+                                            children: [
+                                              _buildOptionBtn(
+                                                'YES',
+                                                _hasDetective,
+                                                () {
+                                                  setState(
+                                                    () => _hasDetective = true,
+                                                  );
+                                                  _updateSettings();
+                                                },
+                                              ),
+                                              const SizedBox(width: 10),
+                                              _buildOptionBtn(
+                                                'NO',
+                                                !_hasDetective,
+                                                () {
+                                                  setState(
+                                                    () => _hasDetective = false,
+                                                  );
+                                                  _updateSettings();
+                                                },
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 30),
+                              ],
+
+                              // Player List
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  'CONNECTED PLAYERS (${players.length})',
+                                  style: const TextStyle(
                                     color: Colors.white,
                                     fontSize: 18,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
                               ),
-                            )
-                          : const Center(
-                              child: Text(
-                                'Waiting for God to start the game...',
-                                style: TextStyle(
-                                  color: Colors.grey,
-                                  fontStyle: FontStyle.italic,
+                              const SizedBox(height: 10),
+                              Container(
+                                constraints: const BoxConstraints(
+                                  maxHeight: 400,
+                                ),
+                                child: ListView.builder(
+                                  shrinkWrap: true,
+                                  physics: const NeverScrollableScrollPhysics(),
+                                  itemCount: players.length,
+                                  itemBuilder: (context, index) {
+                                    final player = players[index];
+                                    return Container(
+                                      margin: const EdgeInsets.only(bottom: 10),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 20,
+                                        vertical: 15,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.grey[850],
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            player['role'] == 'host'
+                                                ? Icons.star
+                                                : Icons.person,
+                                            color: player['role'] == 'host'
+                                                ? const Color(0xFFFFD700)
+                                                : Colors.white,
+                                          ),
+                                          const SizedBox(width: 15),
+                                          Text(
+                                            player['name'] ?? 'Unknown',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 16,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  },
                                 ),
                               ),
-                            ),
-                    ),
-                  ),
-                ],
+                              const SizedBox(height: 20),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                      // Start Game Button
+                      SafeArea(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24.0),
+                          child: widget.isHost
+                              ? SizedBox(
+                                  width: double.infinity,
+                                  height: 55,
+                                  child: ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: canStart
+                                          ? const Color(0xFFB71C1C)
+                                          : Colors.grey[800],
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      disabledBackgroundColor: Colors.grey[800],
+                                    ),
+                                    onPressed: canStart
+                                        ? () => _startGame(context)
+                                        : null,
+                                    child: Text(
+                                      'START GAME',
+                                      style: TextStyle(
+                                        color: canStart
+                                            ? Colors.white
+                                            : Colors.grey[500],
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : const Center(
+                                  child: Text(
+                                    'Waiting for God to start the game...',
+                                    style: TextStyle(
+                                      color: Colors.grey,
+                                      fontStyle: FontStyle.italic,
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
       ),
     );
