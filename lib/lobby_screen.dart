@@ -25,14 +25,18 @@ class LobbyScreen extends StatefulWidget {
 class _LobbyScreenState extends State<LobbyScreen> {
   late String _currentRoomCode;
   bool _isLoading = true;
+  int _mafiaCount = 1;
+  bool _hasDetective = false;
   DatabaseReference? _myPlayerRef;
 
   @override
   void initState() {
     super.initState();
     _currentRoomCode = widget.roomCode ?? 'ERROR';
+    _mafiaCount = widget.mafiaCount;
+    _hasDetective = widget.hasDetective;
+    
     if (!widget.isHost) {
-      // Defer execution until after the first frame to ensure context is available
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _joinRoom();
       });
@@ -106,6 +110,42 @@ class _LobbyScreenState extends State<LobbyScreen> {
     }
   }
 
+  Future<void> _updateSettings() async {
+    if (!widget.isHost) return;
+    try {
+      await FirebaseDatabase.instance.ref('sessions/$_currentRoomCode').update({
+        'mafiaCount': _mafiaCount,
+        'hasDetective': _hasDetective,
+      });
+    } catch (e) {
+      debugPrint('Error updating settings: $e');
+    }
+  }
+
+  Widget _buildOptionBtn(String label, bool isSelected, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        decoration: BoxDecoration(
+          color: isSelected ? const Color(0xFFFFD700) : Colors.grey[900],
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: isSelected ? const Color(0xFFFFD700) : Colors.grey[700]!, width: 2),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: isSelected ? Colors.black : Colors.white,
+            fontWeight: FontWeight.bold,
+            fontSize: 14,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final themeColor = widget.isHost ? const Color(0xFFFFD700) : const Color(0xFFC0C0C0);
@@ -123,19 +163,10 @@ class _LobbyScreenState extends State<LobbyScreen> {
           title: Text(widget.isHost ? 'GOD LOBBY' : 'CITY LOBBY', style: TextStyle(color: themeColor, fontWeight: FontWeight.bold)),
           backgroundColor: Colors.black,
           iconTheme: IconThemeData(color: themeColor),
-          actions: [
-            if (widget.isHost)
-              IconButton(
-                icon: const Icon(Icons.settings),
-                onPressed: () {
-                  // Show settings summary
-                },
-              )
-          ],
         ),
         body: _isLoading 
             ? Center(child: CircularProgressIndicator(color: themeColor)) 
-            : Padding(
+            : SingleChildScrollView(
                 padding: const EdgeInsets.all(24.0),
                 child: Column(
                   children: [
@@ -164,9 +195,70 @@ class _LobbyScreenState extends State<LobbyScreen> {
                       ),
                     ),
 
-                    const SizedBox(height: 40),
+                    const SizedBox(height: 30),
+
+                    // HOST CONTROLS (Settings)
+                    if (widget.isHost) ...[
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text('GAME SETTINGS', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold, letterSpacing: 1.2)),
+                      ),
+                      const SizedBox(height: 15),
+                      Container(
+                        padding: const EdgeInsets.all(15),
+                        decoration: BoxDecoration(
+                          color: Colors.grey[850],
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Column(
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text('Mafias:', style: TextStyle(color: Colors.white, fontSize: 16)),
+                                Row(
+                                  children: [
+                                    _buildOptionBtn('1', _mafiaCount == 1, () {
+                                      setState(() => _mafiaCount = 1);
+                                      _updateSettings();
+                                    }),
+                                    const SizedBox(width: 10),
+                                    _buildOptionBtn('2', _mafiaCount == 2, () {
+                                      setState(() => _mafiaCount = 2);
+                                      _updateSettings();
+                                    }),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 15),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text('Detective:', style: TextStyle(color: Colors.white, fontSize: 16)),
+                                Row(
+                                  children: [
+                                    _buildOptionBtn('YES', _hasDetective, () {
+                                      setState(() => _hasDetective = true);
+                                      _updateSettings();
+                                    }),
+                                    const SizedBox(width: 10),
+                                    _buildOptionBtn('NO', !_hasDetective, () {
+                                      setState(() => _hasDetective = false);
+                                      _updateSettings();
+                                    }),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 30),
+                    ],
 
                     // Players List
+                    // ... (rest of the build method)
                     Align(
                       alignment: Alignment.centerLeft,
                       child: StreamBuilder<DatabaseEvent>(
