@@ -3,7 +3,9 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'services/voice_of_god_service.dart';
+
 import 'widgets/voice_visualizer.dart';
+import 'lobby_screen.dart';
 
 class GodGameScreen extends StatefulWidget {
   final int mafiaCount;
@@ -38,7 +40,6 @@ class _GodGameScreenState extends State<GodGameScreen> {
     _playVoiceOfGod();
   }
 
-  @override
   @override
   void dispose() {
     _audioSubscription?.cancel();
@@ -81,6 +82,57 @@ class _GodGameScreenState extends State<GodGameScreen> {
     }
   }
 
+  void _onEndSession() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Colors.grey[900],
+        title: const Text(
+          'End Session?',
+          style: TextStyle(color: Colors.white),
+        ),
+        content: const Text(
+          'Return to the lobby? The game will stop.',
+          style: TextStyle(color: Colors.grey),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('CANCEL', style: TextStyle(color: Colors.grey)),
+          ),
+          TextButton(
+            onPressed: () {
+              // Reset status to waiting
+              FirebaseDatabase.instance
+                  .ref('sessions/${widget.roomCode}')
+                  .update({'status': 'waiting'});
+
+              Navigator.pop(context); // Close dialog
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => LobbyScreen(
+                    isHost: true,
+                    roomCode: widget.roomCode,
+                    mafiaCount: widget.mafiaCount,
+                    hasDetective: widget.hasDetective,
+                  ),
+                ),
+              );
+            },
+            child: const Text(
+              'END SESSION',
+              style: TextStyle(
+                color: Color(0xFFB71C1C),
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -96,6 +148,13 @@ class _GodGameScreenState extends State<GodGameScreen> {
         backgroundColor: Colors.black,
         iconTheme: const IconThemeData(color: Color(0xFFFFD700)),
         automaticallyImplyLeading: false, // Prevent going back easily
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.close),
+            tooltip: 'End Session',
+            onPressed: _onEndSession,
+          ),
+        ],
       ),
       body: Padding(
         padding: const EdgeInsets.all(24.0),
