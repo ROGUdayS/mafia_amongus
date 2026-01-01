@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'dart:math';
 import 'god_game_screen.dart';
@@ -246,14 +247,36 @@ class _LobbyScreenState extends State<LobbyScreen> {
                                   ),
                                 ),
                                 const SizedBox(height: 10),
-                                SelectableText(
-                                  _currentRoomCode,
-                                  style: TextStyle(
-                                    color: themeColor,
-                                    fontSize: 36,
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: 8,
-                                  ),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    SelectableText(
+                                      _currentRoomCode,
+                                      style: TextStyle(
+                                        color: themeColor,
+                                        fontSize: 36,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: 8,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    IconButton(
+                                      icon: Icon(Icons.copy, color: themeColor),
+                                      onPressed: () {
+                                        Clipboard.setData(
+                                          ClipboardData(text: _currentRoomCode),
+                                        );
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          const SnackBar(
+                                            content: Text('Room code copied!'),
+                                          ),
+                                        );
+                                      },
+                                      tooltip: 'Copy Code',
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
