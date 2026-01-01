@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'dart:math';
 import 'god_game_screen.dart';
@@ -44,13 +45,29 @@ class _LobbyScreenState extends State<LobbyScreen> {
       });
     } else {
       _isLoading = false;
-      // Ensure session is removed if host disconnects unexpectedly
-      FirebaseDatabase.instance
-          .ref('sessions/$_currentRoomCode')
-          .onDisconnect()
-          .remove();
+      _saveSession();
       _findHostRef();
     }
+  }
+
+  Future<void> _saveSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('session_room_code', _currentRoomCode);
+    await prefs.setString('session_role', widget.isHost ? 'host' : 'citizen');
+    if (widget.playerName != null) {
+      prefs.setString('session_player_name', widget.playerName!);
+    }
+    if (_myPlayerRef != null && _myPlayerRef!.key != null) {
+      await prefs.setString('session_player_key', _myPlayerRef!.key!);
+    }
+  }
+
+  Future<void> _clearSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('session_room_code');
+    await prefs.remove('session_role');
+    await prefs.remove('session_player_name');
+    await prefs.remove('session_player_key');
   }
 
   Future<void> _findHostRef() async {
@@ -66,6 +83,14 @@ class _LobbyScreenState extends State<LobbyScreen> {
           final playerData = player.value as Map;
           if (playerData['role'] == 'host') {
             _myPlayerRef = player.ref;
+
+            // IF HOST DISCONNECTS WHILE IN LOBBY, DELETE SESSION
+            FirebaseDatabase.instance
+                .ref('sessions/$_currentRoomCode')
+                .onDisconnect()
+                .remove();
+
+            _saveSession();
             break;
           }
         }
@@ -91,6 +116,24 @@ class _LobbyScreenState extends State<LobbyScreen> {
         return;
       }
 
+      // Check if we already have a session key to rejoin
+      final prefs = await SharedPreferences.getInstance();
+      final savedKey = prefs.getString('session_player_key');
+
+      if (savedKey != null) {
+        final existingPlayerRef = roomRef.child('players/$savedKey');
+        final playerSnapshot = await existingPlayerRef.get();
+        if (playerSnapshot.exists) {
+          // Rejoin successful
+          _myPlayerRef = existingPlayerRef;
+          if (mounted) {
+            setState(() => _isLoading = false);
+          }
+          _saveSession(); // Refresh session expiry if we had any (none here, but good practice)
+          return;
+        }
+      }
+
       // Add player to the RTDB
       final playerName =
           widget.playerName ?? 'Player ${Random().nextInt(1000)}';
@@ -105,6 +148,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
       });
 
       if (mounted) {
+        _saveSession();
         setState(() {
           _isLoading = false;
         });
@@ -125,6 +169,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
   }
 
   void _onLeave() {
+    _clearSession();
     if (widget.isHost) {
       // If Host leaves, delete the entire session
       FirebaseDatabase.instance.ref('sessions/$_currentRoomCode').remove();
@@ -149,6 +194,12 @@ class _LobbyScreenState extends State<LobbyScreen> {
   void _startGame(BuildContext context) async {
     // 1. Update Game Status in Firebase
     try {
+      // PREVENT SESSION DELETION ON DISCONNECT NOW THAT GAME IS STARTING
+      await FirebaseDatabase.instance
+          .ref('sessions/$_currentRoomCode')
+          .onDisconnect()
+          .cancel();
+
       await FirebaseDatabase.instance.ref('sessions/$_currentRoomCode').update({
         'status': 'playing',
       });

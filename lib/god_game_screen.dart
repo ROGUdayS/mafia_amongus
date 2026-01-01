@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'services/voice_of_god_service.dart';
@@ -32,11 +33,6 @@ class _GodGameScreenState extends State<GodGameScreen> {
   @override
   void initState() {
     super.initState();
-    // Ensure session is removed if host disconnects from this screen
-    FirebaseDatabase.instance
-        .ref('sessions/${widget.roomCode}')
-        .onDisconnect()
-        .remove();
     _playVoiceOfGod();
   }
 
@@ -106,7 +102,8 @@ class _GodGameScreenState extends State<GodGameScreen> {
             child: const Text('CANCEL', style: TextStyle(color: Colors.grey)),
           ),
           TextButton(
-            onPressed: () {
+            onPressed: () async {
+              await _clearSession();
               // Reset status to waiting
               FirebaseDatabase.instance
                   .ref('sessions/${widget.roomCode}')
@@ -136,6 +133,13 @@ class _GodGameScreenState extends State<GodGameScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _clearSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('session_room_code');
+    await prefs.remove('session_role');
+    await prefs.remove('session_player_name');
   }
 
   @override
