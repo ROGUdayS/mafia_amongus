@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'dart:math';
+import 'god_game_screen.dart';
 
 class LobbyScreen extends StatefulWidget {
   final bool isHost;
@@ -51,17 +52,16 @@ class _LobbyScreenState extends State<LobbyScreen> {
       final roomRef = FirebaseDatabase.instance.ref(
         'sessions/$_currentRoomCode',
       );
-      final snapshot = await roomRef
-          .child('players')
-          .orderByChild('role')
-          .equalTo('host')
-          .get();
+      final snapshot = await roomRef.child('players').get();
 
       if (snapshot.exists) {
-        // Get the first host (should be only one)
-        final hostKey = snapshot.children.first.key;
-        if (hostKey != null) {
-          _myPlayerRef = roomRef.child('players').child(hostKey);
+        final players = snapshot.children;
+        for (final player in players) {
+          final playerData = player.value as Map;
+          if (playerData['role'] == 'host') {
+            _myPlayerRef = player.ref;
+            break;
+          }
         }
       }
     } catch (e) {
@@ -113,6 +113,11 @@ class _LobbyScreenState extends State<LobbyScreen> {
     }
   }
 
+  @override
+  void dispose() {
+    super.dispose();
+  }
+
   void _onLeave() {
     if (widget.isHost) {
       // If Host leaves, delete the entire session
@@ -132,6 +137,29 @@ class _LobbyScreenState extends State<LobbyScreen> {
       });
     } catch (e) {
       debugPrint('Error updating settings: $e');
+    }
+  }
+
+  void _startGame(BuildContext context) async {
+    // 1. Update Game Status in Firebase
+    try {
+      await FirebaseDatabase.instance.ref('sessions/$_currentRoomCode').update({
+        'status': 'playing',
+      });
+    } catch (e) {
+      debugPrint('Error starting game: $e');
+    }
+
+    // 2. Navigate to God Game Screen
+    if (mounted) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (context) => GodGameScreen(
+            mafiaCount: _mafiaCount,
+            hasDetective: _hasDetective,
+          ),
+        ),
+      );
     }
   }
 
@@ -487,7 +515,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
                                   ),
                                 ),
                                 onPressed: () {
-                                  // TODO: Start Game Logic
+                                  _startGame(context);
                                 },
                                 child: const Text(
                                   'START GAME',
