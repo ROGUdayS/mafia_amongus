@@ -45,11 +45,37 @@ class _LobbyScreenState extends State<LobbyScreen> {
         _joinRoom();
       });
       _listenForGameStart();
+      _listenForLobbySettings(); // Users listen to know what host picked
     } else {
       _isLoading = false;
       _saveSession();
       _findHostRef();
+      _listenForLobbySettings(); // Host also listens to ensure UI sync if multiple devices or refreshes happen
     }
+  }
+
+  void _listenForLobbySettings() {
+    FirebaseDatabase.instance.ref('sessions/$_currentRoomCode').onValue.listen((
+      event,
+    ) {
+      if (event.snapshot.exists && event.snapshot.value != null) {
+        final data = event.snapshot.value as Map;
+        if (data.containsKey('mafiaCount')) {
+          if (mounted) {
+            setState(() {
+              _mafiaCount = int.tryParse(data['mafiaCount'].toString()) ?? 1;
+            });
+          }
+        }
+        if (data.containsKey('hasDetective')) {
+          if (mounted) {
+            setState(() {
+              _hasDetective = data['hasDetective'] == true;
+            });
+          }
+        }
+      }
+    });
   }
 
   void _listenForGameStart() {

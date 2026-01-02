@@ -96,6 +96,11 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
               _myVote = myVote;
               _partnerVote = otherVote;
             });
+          } else {
+            setState(() {
+              _myVote = null;
+              _partnerVote = null;
+            });
           }
         });
   }
@@ -156,14 +161,18 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
     }
 
     // 4. Detective Voting Trigger
-    if (role == 'DETECTIVE' && lowerText.contains("detective, wake up")) {
+    if (role == 'DETECTIVE' &&
+        lowerText.contains("detective") &&
+        lowerText.contains("wake")) {
       debugPrint('Detective Wake Up Condition MET.');
       if (!_isDetectiveVoting) {
         _fetchAlivePlayers(excludeMafia: false);
         setState(() => _isDetectiveVoting = true);
       }
     } else {
-      if (_isDetectiveVoting && !lowerText.contains("detective, wake up")) {
+      // Hide if text changes (e.g. "Detective... sleep")
+      if (_isDetectiveVoting &&
+          (!lowerText.contains("detective") || !lowerText.contains("wake"))) {
         setState(() {
           _isDetectiveVoting = false;
           _myDetectiveVote = null;
@@ -499,75 +508,55 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 20),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: _alivePlayers.length,
+                  itemBuilder: (context, index) {
+                    final p = _alivePlayers[index];
+                    final isSelectedTarget = _myDetectiveVote == p['key'];
+                    final bool showResult =
+                        isSelectedTarget && _investigationResult != null;
 
-              if (_investigationResult != null) ...[
-                // Result Phase
-                Expanded(
-                  child: Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(30),
-                          decoration: BoxDecoration(
-                            color: _investigationResult!
-                                ? Colors.green
-                                : Colors.red,
-                            shape: BoxShape.circle,
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Colors.white24,
-                                blurRadius: 20,
-                                spreadRadius: 5,
-                              ),
-                            ],
-                          ),
-                          child: Icon(
-                            _investigationResult! ? Icons.check : Icons.close,
-                            size: 80,
-                            color: Colors.white,
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        Text(
-                          _investigationResult! ? "IS MAFIA" : "NOT MAFIA",
+                    Color tileColor = Colors.grey[900]!;
+                    Color textColor = Colors.white;
+                    IconData leadingIcon = Icons.search;
+                    Color iconColor = Colors.blue;
+
+                    if (showResult) {
+                      if (_investigationResult == true) {
+                        // IS MAFIA (Green as requested, though 'red' is usually bad news, user said green)
+                        textColor = Colors.green;
+                        iconColor = Colors.green;
+                        leadingIcon = Icons.check_circle;
+                      } else {
+                        // NOT MAFIA (Red as requested)
+                        textColor = Colors.red;
+                        iconColor = Colors.red;
+                        leadingIcon = Icons.cancel;
+                      }
+                    }
+
+                    return Card(
+                      color: tileColor,
+                      child: ListTile(
+                        title: Text(
+                          p['name'].toString(),
                           style: TextStyle(
-                            color: _investigationResult!
-                                ? Colors.green
-                                : Colors.red,
-                            fontSize: 32,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 2,
+                            color: textColor,
+                            fontWeight: showResult
+                                ? FontWeight.bold
+                                : FontWeight.normal,
                           ),
                         ),
-                      ],
-                    ),
-                  ),
+                        leading: Icon(leadingIcon, color: iconColor),
+                        onTap: _investigationResult == null
+                            ? () => _submitInvestigation(p['key'])
+                            : null, // Disable tap after result
+                      ),
+                    );
+                  },
                 ),
-              ] else ...[
-                // Selection Phase
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: _alivePlayers.length,
-                    itemBuilder: (context, index) {
-                      final p = _alivePlayers[index];
-                      // final isSelected = _myDetectiveVote == p['key'];
-                      return Card(
-                        color: Colors
-                            .grey[900], // isSelected ? Colors.blue : Colors.grey[900],
-                        child: ListTile(
-                          title: Text(
-                            p['name'].toString(),
-                            style: const TextStyle(color: Colors.white),
-                          ),
-                          leading: const Icon(Icons.search, color: Colors.blue),
-                          onTap: () => _submitInvestigation(p['key']),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
+              ),
             ] else ...[
               Expanded(
                 child: StreamBuilder<DatabaseEvent>(

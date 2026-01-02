@@ -54,6 +54,11 @@ class _GodGameScreenState extends State<GodGameScreen> {
       widget.hasDetective,
     );
 
+    // 0. Cleanup Old Actions (Crucial for proper waits)
+    final ref = FirebaseDatabase.instance.ref('sessions/${widget.roomCode}');
+    await ref.child('night_actions').remove();
+    await ref.child('mafia_votes').remove();
+
     await _playNarrationStep(
       text: narrationData['text'],
       audioPath: narrationData['audio'],
