@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'splash_screen.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -12,6 +13,7 @@ void main() async {
   } catch (e) {
     debugPrint("Firebase initialization failed or already initialized: $e");
   }
+  WakelockPlus.enable();
   runApp(const MyApp());
 }
 
@@ -34,7 +36,8 @@ class MyApp extends StatelessWidget {
           background: Colors.black,
         ),
         useMaterial3: true,
-        fontFamily: 'Roboto', // Or any other available font, sticking to default for now
+        fontFamily:
+            'Roboto', // Or any other available font, sticking to default for now
       ),
       home: const SplashScreen(),
     );

@@ -41,6 +41,7 @@ dependencies:
   firebase_database: ^12.1.1
   shared_preferences: ^2.5.4
   audioplayers: ^6.5.1
+  wakelock_plus: ^1.4.0
 
 dev_dependencies:
   flutter_test:
