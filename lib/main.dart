@@ -17,29 +17,49 @@ void main() async {
   runApp(const MyApp());
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends StatefulWidget {
   const MyApp({super.key});
 
-  // This widget is the root of your application.
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  @override
+  void initState() {
+    super.initState();
+    // Try forcing it once on load, though it might fail on web without gesture
+    WakelockPlus.enable();
+  }
+
+  void _keepAwake() {
+    // Re-assert wakelock on every touch.
+    // This is cheap to call and ensures we satisfy "User Gesture" requirements on Web.
+    WakelockPlus.enable();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Mafia Among Us',
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: Colors.black,
-        primaryColor: const Color(0xFFB71C1C), // Deep Red
-        colorScheme: ColorScheme.dark(
-          primary: const Color(0xFFB71C1C), // Deep Red
-          secondary: const Color(0xFFFFD700), // Gold
-          surface: Colors.grey[900]!,
-          background: Colors.black,
+    return Listener(
+      onPointerDown: (_) => _keepAwake(),
+      behavior: HitTestBehavior.translucent,
+      child: MaterialApp(
+        title: 'Mafia Among Us',
+        theme: ThemeData(
+          brightness: Brightness.dark,
+          scaffoldBackgroundColor: Colors.black,
+          primaryColor: const Color(0xFFB71C1C), // Deep Red
+          colorScheme: ColorScheme.dark(
+            primary: const Color(0xFFB71C1C), // Deep Red
+            secondary: const Color(0xFFFFD700), // Gold
+            surface: Colors.grey[900]!,
+            background: Colors.black,
+          ),
+          useMaterial3: true,
+          fontFamily: 'Roboto',
         ),
-        useMaterial3: true,
-        fontFamily:
-            'Roboto', // Or any other available font, sticking to default for now
+        home: const SplashScreen(),
       ),
-      home: const SplashScreen(),
     );
   }
 }

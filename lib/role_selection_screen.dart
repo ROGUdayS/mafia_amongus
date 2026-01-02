@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'god_setup_screen.dart';
 import 'join_game_screen.dart';
 
@@ -12,56 +13,67 @@ class RoleSelectionScreen extends StatelessWidget {
       body: Stack(
         fit: StackFit.expand,
         children: [
-           // Optional: Background texture or gradient could go here
-           Container(
-             decoration: BoxDecoration(
-               gradient: LinearGradient(
-                 begin: Alignment.topCenter,
-                 end: Alignment.bottomCenter,
-                 colors: [Colors.black, Colors.red[900]!.withOpacity(0.3), Colors.black],
-               ),
-             ),
-           ),
-           
-           Center(
-             child: Column(
-               mainAxisAlignment: MainAxisAlignment.center,
-               children: [
-                 const Text(
-                   'CHOOSE YOUR SIDE',
-                   style: TextStyle(
-                     color: Colors.white,
-                     fontSize: 24,
-                     fontWeight: FontWeight.bold,
-                     letterSpacing: 2.0,
-                     fontFamily: 'serif', // A more classic/mafia font style if available, default serif works
-                   ),
-                 ),
-                 const SizedBox(height: 60),
-                 _RoleButton(
-                   label: 'GOD',
-                   color: const Color(0xFFFFD700), // Gold
-                   icon: Icons.brightness_high,
-                   onTap: () {
-                     Navigator.of(context).push(
-                       MaterialPageRoute(builder: (context) => const GodSetupScreen()),
-                     );
-                   },
-                 ),
-                 const SizedBox(height: 40),
-                 _RoleButton(
-                   label: 'CITY',
-                   color: const Color(0xFFC0C0C0), // Silver/Grey
-                   icon: Icons.location_city,
-                   onTap: () {
-                     Navigator.of(context).push(
-                       MaterialPageRoute(builder: (context) => const JoinGameScreen()),
-                     );
-                   },
-                 ),
-               ],
-             ),
-           ),
+          // Optional: Background texture or gradient could go here
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black,
+                  Colors.red[900]!.withOpacity(0.3),
+                  Colors.black,
+                ],
+              ),
+            ),
+          ),
+
+          Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Text(
+                  'CHOOSE YOUR SIDE',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 2.0,
+                    fontFamily:
+                        'serif', // A more classic/mafia font style if available, default serif works
+                  ),
+                ),
+                const SizedBox(height: 60),
+                _RoleButton(
+                  label: 'GOD',
+                  color: const Color(0xFFFFD700), // Gold
+                  icon: Icons.brightness_high,
+                  onTap: () {
+                    WakelockPlus.enable();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (context) => const GodSetupScreen(),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 40),
+                _RoleButton(
+                  label: 'CITY',
+                  color: const Color(0xFFC0C0C0), // Silver/Grey
+                  icon: Icons.location_city,
+                  onTap: () {
+                    WakelockPlus.enable();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (context) => const JoinGameScreen(),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
