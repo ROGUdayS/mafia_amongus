@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:firebase_database/firebase_database.dart';
+import 'lobby_screen.dart';
 
 class CityTownHallScreen extends StatefulWidget {
   final String roomCode;
@@ -18,16 +19,37 @@ class CityTownHallScreen extends StatefulWidget {
 
 class _CityTownHallScreenState extends State<CityTownHallScreen> {
   bool _showRole = false;
-  bool _hasRevealed = false;
   String _role = 'Loading...';
-  int _countdown = 5;
-  Timer? _timer;
 
   @override
   void initState() {
     super.initState();
     _fetchRole();
+
     _listenForRoleReveal();
+    _listenForGameReset();
+  }
+
+  void _listenForGameReset() {
+    FirebaseDatabase.instance
+        .ref('sessions/${widget.roomCode}/status')
+        .onValue
+        .listen((event) {
+          if (!mounted) return;
+          if (event.snapshot.value == 'waiting') {
+            // Game has been reset by God, go back to Lobby
+            // Import LobbyScreen for navigation
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute(
+                builder: (context) => LobbyScreen(
+                  isHost: false, // Player is never host here
+                  roomCode: widget.roomCode,
+                  playerName: null, // Will re-fetch or use session
+                ),
+              ),
+            );
+          }
+        });
   }
 
   void _listenForRoleReveal() {
@@ -35,15 +57,25 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
         .ref('sessions/${widget.roomCode}/narration')
         .onValue
         .listen((event) {
-          if (!mounted || _hasRevealed) return;
+          if (!mounted) return;
 
           final text = event.snapshot.value?.toString() ?? '';
+
+          // If the specific "Role Reveal" text is active, SHOW the role
           if (text.contains("Your role is now shown on your screens")) {
-            setState(() {
-              _showRole = true;
-              _hasRevealed = true;
-            });
-            _startTimer();
+            // Only update if not already showing
+            if (!_showRole) {
+              setState(() {
+                _showRole = true;
+              });
+            }
+          } else {
+            // If text changes to anything else, HIDE the role
+            if (_showRole) {
+              setState(() {
+                _showRole = false;
+              });
+            }
           }
         });
   }
@@ -67,22 +99,8 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
     }
   }
 
-  void _startTimer() {
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      setState(() {
-        if (_countdown > 0) {
-          _countdown--;
-        } else {
-          _showRole = false;
-          _timer?.cancel();
-        }
-      });
-    });
-  }
-
   @override
   void dispose() {
-    _timer?.cancel();
     super.dispose();
   }
 
@@ -147,9 +165,12 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
                 ),
               ),
               const SizedBox(height: 40),
-              Text(
-                'Hiding in $_countdown...',
-                style: const TextStyle(color: Colors.grey),
+              const Text(
+                'SHHH! KEEP IT SECRET!',
+                style: TextStyle(
+                  color: Colors.grey,
+                  fontStyle: FontStyle.italic,
+                ),
                 textAlign: TextAlign.center,
               ),
             ] else ...[

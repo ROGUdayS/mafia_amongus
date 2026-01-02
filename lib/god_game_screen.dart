@@ -37,7 +37,7 @@ class _GodGameScreenState extends State<GodGameScreen> {
   }
 
   Future<void> _startOpeningSequence() async {
-    // 1. Scenario Intro Phase (First)
+    // 1. Scenario Intro Phase
     final narrationData = VoiceOfGodService.getNarration(
       widget.mafiaCount,
       widget.hasDetective,
@@ -49,17 +49,70 @@ class _GodGameScreenState extends State<GodGameScreen> {
       initialDelay: const Duration(seconds: 1),
     );
 
-    // Wait a bit before role reveal
     if (!mounted) return;
     await Future.delayed(const Duration(seconds: 2));
 
-    // 2. Role Reveal Phase (Second)
-    // This string acts as a trigger for the players
-    await _playNarrationStep(
-      text: "Your role is now shown on your screens. Keep them a secret.",
-      audioPath:
-          "assets/voices/GOD_DIALOGUES/card-revealing/roles-revealing.wav",
+    // 2. Role Reveal Phase (Strict 5 Seconds)
+    // Start Audio and Timer simultaneously
+    // Triggers player screen via text
+    const roleText =
+        "Your role is now shown on your screens. Keep them a secret.";
+
+    // Update UI/Firebase
+    setState(() => _narrationText = roleText);
+    await _syncNarration(roleText);
+
+    // Play Audio (Non-blocking or managed)
+    _playAudioOneShot(
+      "assets/voices/GOD_DIALOGUES/card-revealing/roles-revealing.wav",
     );
+
+    // Wait exactly 8 seconds (Audio is ~4s, + extra time for reading)
+    await Future.delayed(const Duration(seconds: 8));
+
+    // 3. Clear Roles (Back to Default)
+    if (!mounted) return;
+    const clearText = " "; // Empty text to reset player screens
+    await _syncNarration(clearText);
+    setState(() => _narrationText = clearText);
+
+    // Tiny buffer before Night Falls purely for pacing
+    await Future.delayed(const Duration(milliseconds: 500));
+
+    // 4. Night Falls Phase
+    await _playNarrationStep(
+      text:
+          "Night falls over the city. Everyone, lower your heads and close your eyes.",
+      audioPath: "assets/voices/GOD_DIALOGUES/game-commands/night-falls.wav",
+    );
+  }
+
+  Future<void> _syncNarration(String text) async {
+    try {
+      await FirebaseDatabase.instance
+          .ref('sessions/${widget.roomCode}/narration')
+          .set(text);
+    } catch (e) {
+      debugPrint('Error syncing narration: $e');
+    }
+  }
+
+  Future<void> _playAudioOneShot(String path) async {
+    try {
+      final sourcePath = path.replaceFirst('assets/', '');
+      await _audioPlayer.setSource(AssetSource(sourcePath));
+      if (!mounted) return;
+
+      setState(() => _isAudioPlaying = true);
+      await _audioPlayer.resume();
+
+      // Auto-reset visuals when done, though manual flow controls it too
+      _audioPlayer.onPlayerComplete.first.then((_) {
+        if (mounted) setState(() => _isAudioPlaying = false);
+      });
+    } catch (e) {
+      debugPrint("Error playing audio: $e");
+    }
   }
 
   Future<void> _playNarrationStep({

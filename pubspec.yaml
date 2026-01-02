@@ -69,6 +69,8 @@ flutter:
     - assets/animations/mafia.json
     - assets/images/
     - assets/voices/GOD_DIALOGUES/opeing-dialogue/
+    - assets/voices/GOD_DIALOGUES/card-revealing/
+    - assets/voices/GOD_DIALOGUES/game-commands/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
