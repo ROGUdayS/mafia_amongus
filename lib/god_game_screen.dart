@@ -421,32 +421,14 @@ class _GodGameScreenState extends State<GodGameScreen> {
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: Colors.grey[800]!),
               ),
-              child: Row(
+              child: const Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(Icons.gamepad, color: Colors.grey),
-                  const SizedBox(width: 10),
-                  const Text(
+                  Icon(Icons.gamepad, color: Colors.grey),
+                  SizedBox(width: 10),
+                  Text(
                     "Game in Progress...",
                     style: TextStyle(color: Colors.grey),
-                  ),
-                  const SizedBox(width: 20),
-                  TextButton.icon(
-                    onPressed: () {
-                      // Force proceed by fulfilling current wait conditions manually (hacky but useful)
-                      // OR just let God trigger next sounds?
-                      // Better: Trigger the 'completer' mechanism via Firebase?
-                      // Simple way: Write dummy data to the node we are waiting for.
-                      _skipCurrentPhase();
-                    },
-                    icon: const Icon(Icons.skip_next, color: Colors.white),
-                    label: const Text(
-                      "SKIP PHASE",
-                      style: TextStyle(color: Colors.white),
-                    ),
-                    style: TextButton.styleFrom(
-                      backgroundColor: Colors.red[900],
-                    ),
                   ),
                 ],
               ),
@@ -456,34 +438,5 @@ class _GodGameScreenState extends State<GodGameScreen> {
         ),
       ),
     );
-  }
-
-  void _skipCurrentPhase() {
-    // Determine what we are likely waiting for based on narration text
-    // This is a rough heuristic to unblock the game
-    String? nodeKey;
-    if (_narrationText.toLowerCase().contains("mafia")) {
-      nodeKey = "mafia_kill";
-    } else if (_narrationText.toLowerCase().contains("healer")) {
-      nodeKey = "doctor_save";
-    } else if (_narrationText.toLowerCase().contains("detective")) {
-      nodeKey = "detective_check";
-    }
-
-    if (nodeKey != null) {
-      debugPrint("Skipping phase: Writing dummy value to $nodeKey");
-      FirebaseDatabase.instance
-          .ref('sessions/${widget.roomCode}/night_actions/$nodeKey')
-          .set("SKIPPED_BY_GOD");
-      // Note: The listener handles 'exists', so any value works.
-      // Ideally downstream logic handles "SKIPPED_BY_GOD" smoothly,
-      // but for now it just unblocks the waitForAction.
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Cannot skip this phase (not waiting for input)."),
-        ),
-      );
-    }
   }
 }
