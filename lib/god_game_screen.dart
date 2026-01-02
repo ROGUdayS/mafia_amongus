@@ -33,49 +33,84 @@ class _GodGameScreenState extends State<GodGameScreen> {
   @override
   void initState() {
     super.initState();
-    _playVoiceOfGod();
+    _startOpeningSequence();
   }
 
-  @override
-  void dispose() {
-    _audioSubscription?.cancel();
-    _audioPlayer.dispose();
-    super.dispose();
-  }
-
-  Future<void> _playVoiceOfGod() async {
+  Future<void> _startOpeningSequence() async {
+    // 1. Scenario Intro Phase (First)
     final narrationData = VoiceOfGodService.getNarration(
       widget.mafiaCount,
       widget.hasDetective,
     );
+
+    await _playNarrationStep(
+      text: narrationData['text'],
+      audioPath: narrationData['audio'],
+      initialDelay: const Duration(seconds: 1),
+    );
+
+    // Wait a bit before role reveal
+    if (!mounted) return;
+    await Future.delayed(const Duration(seconds: 2));
+
+    // 2. Role Reveal Phase (Second)
+    // This string acts as a trigger for the players
+    await _playNarrationStep(
+      text: "Your role is now shown on your screens. Keep them a secret.",
+      audioPath:
+          "assets/voices/GOD_DIALOGUES/card-revealing/roles-revealing.wav",
+    );
+  }
+
+  Future<void> _playNarrationStep({
+    required String text,
+    required String audioPath,
+    Duration initialDelay = Duration.zero,
+  }) async {
+    if (!mounted) return;
+
+    // 1. Update Text & Sync to Firebase
     setState(() {
-      _narrationText = narrationData['text'];
+      _narrationText = text;
     });
 
-    final String audioPath = narrationData['audio'];
+    try {
+      await FirebaseDatabase.instance
+          .ref('sessions/${widget.roomCode}/narration')
+          .set(text);
+    } catch (e) {
+      debugPrint('Error syncing narration: $e');
+    }
 
+    // 2. Play Audio if exists
     if (audioPath.isNotEmpty) {
       try {
-        // Pre-load the source
-        await _audioPlayer.setSource(
-          AssetSource(audioPath.replaceFirst('assets/', '')),
-        );
+        final sourcePath = audioPath.replaceFirst('assets/', '');
+        await _audioPlayer.setSource(AssetSource(sourcePath));
 
-        await Future.delayed(const Duration(seconds: 3)); // Wait for 3 seconds
+        if (initialDelay > Duration.zero) {
+          await Future.delayed(initialDelay);
+        }
+
         if (!mounted) return;
 
         setState(() => _isAudioPlaying = true);
-
-        // Start playing
         await _audioPlayer.resume();
 
+        // Wait for completion
+        final completer = Completer<void>();
         _audioSubscription = _audioPlayer.onPlayerComplete.listen((event) {
-          if (mounted) {
-            setState(() => _isAudioPlaying = false);
-          }
+          completer.complete();
         });
+
+        await completer.future;
+        _audioSubscription?.cancel(); // cleanup listener
+
+        if (mounted) {
+          setState(() => _isAudioPlaying = false);
+        }
       } catch (e) {
-        debugPrint("Error playing audio: $e");
+        debugPrint("Error playing audio ($audioPath): $e");
         if (mounted) {
           setState(() => _isAudioPlaying = false);
         }

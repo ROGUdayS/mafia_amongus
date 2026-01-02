@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'dart:math';
 import 'god_game_screen.dart';
+import 'city_townhall_screen.dart';
 
 class LobbyScreen extends StatefulWidget {
   final bool isHost;
@@ -43,11 +44,32 @@ class _LobbyScreenState extends State<LobbyScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _joinRoom();
       });
+      _listenForGameStart();
     } else {
       _isLoading = false;
       _saveSession();
       _findHostRef();
     }
+  }
+
+  void _listenForGameStart() {
+    FirebaseDatabase.instance
+        .ref('sessions/$_currentRoomCode/status')
+        .onValue
+        .listen((event) {
+          if (event.snapshot.value == 'playing' && _myPlayerRef != null) {
+            if (mounted) {
+              Navigator.of(context).pushReplacement(
+                MaterialPageRoute(
+                  builder: (context) => CityTownHallScreen(
+                    roomCode: _currentRoomCode,
+                    playerKey: _myPlayerRef!.key!,
+                  ),
+                ),
+              );
+            }
+          }
+        });
   }
 
   int get _minCitizensRequired {
@@ -199,7 +221,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
   }
 
   void _startGame(BuildContext context) async {
-    // 1. Update Game Status in Firebase
+    // 1. Assign Roles & Update Game Status
     try {
       // PREVENT SESSION DELETION ON DISCONNECT NOW THAT GAME IS STARTING
       await FirebaseDatabase.instance
@@ -207,9 +229,47 @@ class _LobbyScreenState extends State<LobbyScreen> {
           .onDisconnect()
           .cancel();
 
-      await FirebaseDatabase.instance.ref('sessions/$_currentRoomCode').update({
-        'status': 'playing',
-      });
+      // Fetch current players to assign roles
+      final playersSnapshot = await FirebaseDatabase.instance
+          .ref('sessions/$_currentRoomCode/players')
+          .get();
+
+      if (playersSnapshot.exists) {
+        final playersData = playersSnapshot.value as Map<dynamic, dynamic>;
+        final List<String> playerKeys = [];
+
+        // Filter out the host
+        playersData.forEach((key, value) {
+          if (value['role'] != 'host') {
+            playerKeys.add(key);
+          }
+        });
+
+        // Create Role Deck
+        List<String> deck = [];
+        for (int i = 0; i < _mafiaCount; i++) deck.add('MAFIA');
+        if (_hasDetective) deck.add('DETECTIVE');
+        deck.add('DOCTOR'); // Always 1 Doctor based on rules implied
+
+        // Fill rest with Villagers
+        while (deck.length < playerKeys.length) {
+          deck.add('VILLAGER');
+        }
+
+        // Shuffle and Assign
+        deck.shuffle(Random());
+
+        // Update each player in Firebase
+        final updates = <String, Object?>{};
+        for (int i = 0; i < playerKeys.length; i++) {
+          updates['players/${playerKeys[i]}/role'] = deck[i];
+        }
+        updates['status'] = 'playing';
+
+        await FirebaseDatabase.instance
+            .ref('sessions/$_currentRoomCode')
+            .update(updates);
+      }
     } catch (e) {
       debugPrint('Error starting game: $e');
     }
