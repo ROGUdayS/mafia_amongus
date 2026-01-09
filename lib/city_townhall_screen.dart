@@ -116,11 +116,19 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
         });
   }
 
+  // Cache Alive Status
+  bool _amIAlive = true;
+
   void _processNarration(String text) {
+    // If I'm dead, I shouldn't be voting at night.
+    // Exception: Day voting shows list but disables tap (handled in build).
+    // For Night roles, we just don't show the UI at all.
+    // Note: _amIAlive is updated in _fetchRole/init/stream.
+
     final role = _role.trim().toUpperCase();
     final lowerText = text.toLowerCase();
     debugPrint(
-      'Processing Narration: "$text" | Role: "$role" | lowerText: "$lowerText"',
+      'Processing Narration: "$text" | Role: "$role" | Alive: $_amIAlive',
     );
 
     // 1. Role Reveal Trigger
@@ -132,27 +140,26 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
 
     // 2. Mafia Voting Trigger
     if (role == 'MAFIA' && lowerText.contains("mafia, wake up")) {
-      debugPrint(
-        'Mafia Wake Up Condition MET. Current Voting State: $_isMafiaVoting',
-      );
-      if (!_isMafiaVoting) {
-        _fetchAlivePlayers(excludeMafia: true);
-        setState(() => _isMafiaVoting = true);
+      if (_amIAlive) {
+        if (!_isMafiaVoting) {
+          _fetchAlivePlayers(excludeMafia: true);
+          setState(() => _isMafiaVoting = true);
+        }
       }
     } else {
-      // Only hide if we were voting and text changed significantly
+      // Hide if text changes
       if (_isMafiaVoting && !lowerText.contains("mafia, wake up")) {
-        debugPrint('Mafia Voting Hiding... (Text different)');
         setState(() => _isMafiaVoting = false);
       }
     }
 
     // 3. Healer Voting Trigger
     if (role == 'DOCTOR' && lowerText.contains("healer, wake up")) {
-      debugPrint('Healer Wake Up Condition MET.');
-      if (!_isHealerVoting) {
-        _fetchAlivePlayers(excludeMafia: false);
-        setState(() => _isHealerVoting = true);
+      if (_amIAlive) {
+        if (!_isHealerVoting) {
+          _fetchAlivePlayers(excludeMafia: false);
+          setState(() => _isHealerVoting = true);
+        }
       }
     } else {
       if (_isHealerVoting && !lowerText.contains("healer, wake up")) {
@@ -164,13 +171,14 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
     if (role == 'DETECTIVE' &&
         lowerText.contains("detective") &&
         lowerText.contains("wake")) {
-      debugPrint('Detective Wake Up Condition MET.');
-      if (!_isDetectiveVoting) {
-        _fetchAlivePlayers(excludeMafia: false);
-        setState(() => _isDetectiveVoting = true);
+      if (_amIAlive) {
+        if (!_isDetectiveVoting) {
+          _fetchAlivePlayers(excludeMafia: false);
+          setState(() => _isDetectiveVoting = true);
+        }
       }
     } else {
-      // Hide if text changes (e.g. "Detective... sleep")
+      // Hide if text changes
       if (_isDetectiveVoting &&
           (!lowerText.contains("detective") || !lowerText.contains("wake"))) {
         setState(() {
@@ -180,6 +188,85 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
         });
       }
     }
+
+    // 5. Day Voting Trigger (Using Outcome Signals)
+    // Matches: "(KILLED)" or "(SAVED)" sent by God
+    if (lowerText.contains("(killed)") || lowerText.contains("(saved)")) {
+      if (!_isDayVoting) {
+        // Force cleanup of night modes
+        setState(() {
+          _isMafiaVoting = false;
+          _isHealerVoting = false;
+          _isDetectiveVoting = false;
+          _showRole = false;
+        });
+
+        _fetchAlivePlayers(excludeMafia: false);
+        _listenForDayVotes();
+        setState(() => _isDayVoting = true);
+      }
+      // Store the narration for display logic
+      _dayPhaseNarration = text;
+    } else if (lowerText.contains("figure out who") ||
+        lowerText.contains("uncover who")) {
+      // Fallback for older legacy text or safety
+      if (!_isDayVoting) {
+        _fetchAlivePlayers(excludeMafia: false);
+        _listenForDayVotes();
+        setState(() => _isDayVoting = true);
+        _dayPhaseNarration = text;
+      }
+    } else {
+      // If we are day voting, we likely stay in day voting until phase reset?
+      // God resets 'night_actions' etc at start of Loop, but text might persist?
+      // "Night falls" (Start of Loop) -> Trigger to Clear Day Voting?
+      if (_isDayVoting &&
+          (lowerText.contains("night falls") || lowerText.contains("roles"))) {
+        setState(() => _isDayVoting = false);
+      }
+    }
+  }
+
+  // State to hold the specific text for Day Screen
+  String _dayPhaseNarration = "";
+
+  // --- Day Voting Logic ---
+  bool _isDayVoting = false;
+  Map<String, dynamic> _publicVotes = {};
+
+  void _listenForDayVotes() {
+    FirebaseDatabase.instance
+        .ref('sessions/${widget.roomCode}/day_votes')
+        .onValue
+        .listen((event) {
+          if (!mounted) return;
+          if (event.snapshot.exists) {
+            setState(() {
+              _publicVotes = Map<String, dynamic>.from(
+                event.snapshot.value as Map,
+              );
+            });
+          } else {
+            setState(() => _publicVotes = {});
+          }
+        });
+  }
+
+  void _castVote(String targetKey) {
+    FirebaseDatabase.instance
+        .ref('sessions/${widget.roomCode}/mafia_votes/${widget.playerKey}')
+        .set(targetKey);
+  }
+
+  // Helper to get list of names who voted for a target
+  List<String> _getVotersFor(String targetKey) {
+    List<String> voters = [];
+    _publicVotes.forEach((voterKey, votedTarget) {
+      if (votedTarget == targetKey) {
+        voters.add(_getPlayerName(voterKey));
+      }
+    });
+    return voters;
   }
 
   Future<void> _fetchRole() async {
@@ -192,10 +279,11 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
         final data = snapshot.value as Map;
         setState(() {
           _role = data['role']?.toString().trim().toUpperCase() ?? 'VILLAGER';
+          _amIAlive = data['isAlive'] ?? true;
         });
-        debugPrint('Role Fetched: $_role');
+        debugPrint('Role Fetched: $_role | Alive: $_amIAlive');
 
-        // RE-CHECK Narration with the new Role
+        // RE-CHECK Narration with the new Role and Status
         final narrationSnap = await FirebaseDatabase.instance
             .ref('sessions/${widget.roomCode}/narration')
             .get();
@@ -221,54 +309,71 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
     if (snapshot.exists) {
       final data = snapshot.value as Map;
       final List<Map<String, dynamic>> temp = [];
+      int mafiaCount = 0;
+
       data.forEach((key, value) {
         if (value is Map) {
           final role = value['role']?.toString().toUpperCase() ?? '';
           final isAlive = value['isAlive'] ?? true;
 
+          // Sync Local Alive Status
+          if (key == widget.playerKey) {
+            if (_amIAlive != isAlive) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) setState(() => _amIAlive = isAlive);
+              });
+            }
+          }
+
           if (isAlive == true) {
+            if (role == 'MAFIA') mafiaCount++;
             bool shouldAdd = true;
+            if (excludeMafia && role == 'MAFIA') shouldAdd = false;
+            // Host is never a candidate to vote for
+            if (role == 'HOST') shouldAdd = false;
 
-            // Allow actions on Self?
-            // Mafia can't kill Mafia.
-            if (excludeMafia && role == 'MAFIA') {
-              shouldAdd = false;
-            }
-
-            // No one can target the HOST (God)
-            if (role == 'HOST') {
-              shouldAdd = false;
-            }
-
-            if (shouldAdd) {
-              temp.add({'key': key, 'name': value['name']});
-            }
+            if (shouldAdd) temp.add({'key': key, 'name': value['name']});
           }
         }
       });
-
-      debugPrint('Alive Players Found: ${temp.length}');
       setState(() {
         _alivePlayers = temp;
+        _aliveMafiaCount = mafiaCount;
       });
-    } else {
-      debugPrint('No players found in snapshot.');
     }
   }
 
-  void _castVote(String targetKey) {
+  // Removed unused _isMeAlive
+
+  void _castDayVote(String targetKey) {
+    // Optimistic Feedback
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text("Voting...", style: TextStyle(color: Colors.white)),
+        duration: Duration(milliseconds: 500),
+        backgroundColor: Colors.grey,
+      ),
+    );
+
     FirebaseDatabase.instance
-        .ref('sessions/${widget.roomCode}/mafia_votes/${widget.playerKey}')
-        .set(targetKey);
+        .ref('sessions/${widget.roomCode}/day_votes/${widget.playerKey}')
+        .set(targetKey)
+        .then((_) {
+          // Success
+        })
+        .catchError((e) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text("Vote failed: $e")));
+        });
   }
 
   void _submitKill() {
     if (_myVote == null) return;
-
     FirebaseDatabase.instance
         .ref('sessions/${widget.roomCode}/night_actions/mafia_kill')
         .set(_myVote);
-
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Kill submitted. Go back to sleep.')),
     );
@@ -279,31 +384,39 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
     FirebaseDatabase.instance
         .ref('sessions/${widget.roomCode}/night_actions/doctor_save')
         .set(targetKey);
-
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Save submitted. Go back to sleep.')),
     );
     setState(() => _isHealerVoting = false);
   }
 
+  int _aliveMafiaCount = 0;
+
+  String _getPlayerName(String key) {
+    if (_alivePlayers.isEmpty) return "Unknown";
+    try {
+      final p = _alivePlayers.firstWhere(
+        (element) => element['key'] == key,
+        orElse: () => {},
+      );
+      if (p.isNotEmpty) return p['name'].toString();
+    } catch (_) {}
+    return "Unknown";
+  }
+
   Future<void> _submitInvestigation(String targetKey) async {
-    // Fetch the role of the target
     final snapshot = await FirebaseDatabase.instance
         .ref('sessions/${widget.roomCode}/players/$targetKey/role')
         .get();
-
     bool isMafia = false;
     if (snapshot.exists) {
       final role = snapshot.value.toString().toUpperCase();
       isMafia = (role == 'MAFIA');
     }
-
     setState(() {
       _investigationResult = isMafia;
       _myDetectiveVote = targetKey;
     });
-
-    // Signal God that check is done
     FirebaseDatabase.instance
         .ref('sessions/${widget.roomCode}/night_actions/detective_check')
         .set(true);
@@ -318,7 +431,7 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
       case 'DOCTOR':
         return Colors.green;
       default:
-        return const Color(0xFFFFD700); // Gold for villagers
+        return const Color(0xFFFFD700);
     }
   }
 
@@ -345,6 +458,7 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (_showRole) ...[
+              // Role Reveal UI
               const Text(
                 'YOUR ROLE IS',
                 style: TextStyle(
@@ -378,7 +492,170 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
                 ),
                 textAlign: TextAlign.center,
               ),
+            ] else if (_isDayVoting) ...[
+              // DAY VOTING UI + DEATH REVEAL
+              if (_dayPhaseNarration.contains("(KILLED)")) ...[
+                Column(
+                  children: [
+                    const Icon(Icons.dangerous, size: 60, color: Colors.red),
+                    Text(
+                      _dayPhaseNarration
+                          .replaceAll(" (KILLED)", "")
+                          .toUpperCase(),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.red,
+                        fontSize: 32,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      "There was one person who didn’t make it out through the night. Now its onto the rest of you to figure out who you think the mafia is.",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 16,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ],
+                ),
+              ] else if (_dayPhaseNarration.contains("(SAVED)")) ...[
+                Column(
+                  children: [
+                    const Icon(Icons.shield, size: 60, color: Colors.green),
+                    const Text(
+                      "NO ONE DIED",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.green,
+                        fontSize: 32,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      "The mafia made their move last night, but the healer intervened just in time. Now it’s up to the rest of you to uncover who the mafia is.",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 16,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                const Text(
+                  "PUBLIC VOTE",
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+              const Divider(color: Colors.grey, height: 40),
+              const Text(
+                "VOTE FOR SUSPECTS",
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: _alivePlayers.isEmpty
+                    ? const Center(
+                        child: Text(
+                          "Loading Candidates...",
+                          style: TextStyle(color: Colors.grey),
+                        ),
+                      )
+                    : ListView.builder(
+                        itemCount: _alivePlayers.length,
+                        itemBuilder: (context, index) {
+                          final p = _alivePlayers[index];
+                          final targetKey = p['key'];
+                          List<String> voters = _getVotersFor(targetKey);
+                          bool iVotedForThem = false;
+                          if (_publicVotes.containsKey(widget.playerKey)) {
+                            if (_publicVotes[widget.playerKey] == targetKey)
+                              iVotedForThem = true;
+                          }
+                          return Card(
+                            color: iVotedForThem
+                                ? Colors.orange.withOpacity(0.2)
+                                : Colors.grey[900],
+                            shape: iVotedForThem
+                                ? RoundedRectangleBorder(
+                                    side: const BorderSide(
+                                      color: Colors.orange,
+                                      width: 2,
+                                    ),
+                                    borderRadius: BorderRadius.circular(8),
+                                  )
+                                : null,
+                            child: Padding(
+                              padding: const EdgeInsets.all(12.0),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  ListTile(
+                                    title: Text(
+                                      p['name'].toString(),
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    trailing: Text(
+                                      "${voters.length} Votes",
+                                      style: const TextStyle(
+                                        color: Colors.orange,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    onTap: () {
+                                      if (_amIAlive) {
+                                        _castDayVote(targetKey);
+                                      } else {
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              "Dead players cannot vote!",
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    },
+                                  ),
+                                  if (voters.isNotEmpty) ...[
+                                    const Divider(color: Colors.grey),
+                                    Text(
+                                      "Voted by: ${voters.join(', ')}",
+                                      style: const TextStyle(
+                                        color: Colors.grey,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
             ] else if (_isMafiaVoting) ...[
+              // Mafia UI (Abbreviated for safety, assuming handled by diff block intelligently? No, I must include content)
               const Text(
                 "CHOOSE A VICTIM",
                 style: TextStyle(
@@ -391,8 +668,8 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
               const SizedBox(height: 10),
               if (_partnerVote != null)
                 Text(
-                  "Partner voted: ${_partnerVote == _myVote ? "(AGREED)" : "(Different)"}",
-                  style: const TextStyle(color: Colors.grey),
+                  "Partner voted for: ${_getPlayerName(_partnerVote!)}",
+                  style: const TextStyle(color: Colors.white70, fontSize: 16),
                 ),
               const SizedBox(height: 20),
               Expanded(
@@ -401,9 +678,13 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
                   itemBuilder: (context, index) {
                     final p = _alivePlayers[index];
                     final isSelected = _myVote == p['key'];
-
+                    final isPartnerSelection = _partnerVote == p['key'];
                     return Card(
-                      color: isSelected ? Colors.red : Colors.grey[900],
+                      color: isSelected
+                          ? Colors.red
+                          : (isPartnerSelection
+                                ? Colors.red.withOpacity(0.3)
+                                : Colors.grey[900]),
                       child: ListTile(
                         title: Text(
                           p['name'].toString(),
@@ -412,7 +693,12 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
                         leading: const Icon(Icons.person, color: Colors.white),
                         trailing: isSelected
                             ? const Icon(Icons.check, color: Colors.white)
-                            : null,
+                            : (isPartnerSelection
+                                  ? const Icon(
+                                      Icons.people,
+                                      color: Colors.white54,
+                                    )
+                                  : null),
                         onTap: () => _castVote(p['key']),
                       ),
                     );
@@ -423,20 +709,22 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
                 Builder(
                   builder: (context) {
                     bool canSubmit = false;
-                    if (_partnerVote != null) {
-                      canSubmit = _partnerVote == _myVote;
+                    if (_aliveMafiaCount > 1) {
+                      if (_partnerVote != null && _partnerVote == _myVote)
+                        canSubmit = true;
                     } else {
                       canSubmit = true;
                     }
-
                     return ElevatedButton(
                       onPressed: canSubmit ? _submitKill : null,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.red,
+                        backgroundColor: canSubmit ? Colors.red : Colors.grey,
                       ),
-                      child: const Text(
-                        "SUBMIT KILL",
-                        style: TextStyle(
+                      child: Text(
+                        _aliveMafiaCount > 1 && !canSubmit
+                            ? "WAITING FOR AGREEMENT..."
+                            : "SUBMIT KILL",
+                        style: const TextStyle(
                           fontWeight: FontWeight.bold,
                           color: Colors.white,
                         ),
@@ -475,9 +763,7 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
                         trailing: isSelected
                             ? const Icon(Icons.check, color: Colors.white)
                             : null,
-                        onTap: () {
-                          setState(() => _myHealerVote = p['key']);
-                        },
+                        onTap: () => setState(() => _myHealerVote = p['key']),
                       ),
                     );
                   },
@@ -516,42 +802,37 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
                     final isSelectedTarget = _myDetectiveVote == p['key'];
                     final bool showResult =
                         isSelectedTarget && _investigationResult != null;
-
-                    Color tileColor = Colors.grey[900]!;
-                    Color textColor = Colors.white;
-                    IconData leadingIcon = Icons.search;
-                    Color iconColor = Colors.blue;
-
-                    if (showResult) {
-                      if (_investigationResult == true) {
-                        // IS MAFIA (Green as requested, though 'red' is usually bad news, user said green)
-                        textColor = Colors.green;
-                        iconColor = Colors.green;
-                        leadingIcon = Icons.check_circle;
-                      } else {
-                        // NOT MAFIA (Red as requested)
-                        textColor = Colors.red;
-                        iconColor = Colors.red;
-                        leadingIcon = Icons.cancel;
-                      }
-                    }
-
                     return Card(
-                      color: tileColor,
+                      color: Colors.grey[900],
                       child: ListTile(
                         title: Text(
                           p['name'].toString(),
                           style: TextStyle(
-                            color: textColor,
+                            color: (showResult
+                                ? (_investigationResult == true
+                                      ? Colors.green
+                                      : Colors.red)
+                                : Colors.white),
                             fontWeight: showResult
                                 ? FontWeight.bold
                                 : FontWeight.normal,
                           ),
                         ),
-                        leading: Icon(leadingIcon, color: iconColor),
+                        leading: Icon(
+                          showResult
+                              ? (_investigationResult == true
+                                    ? Icons.check_circle
+                                    : Icons.cancel)
+                              : Icons.search,
+                          color: (showResult
+                              ? (_investigationResult == true
+                                    ? Colors.green
+                                    : Colors.red)
+                              : Colors.blue),
+                        ),
                         onTap: _investigationResult == null
                             ? () => _submitInvestigation(p['key'])
-                            : null, // Disable tap after result
+                            : null,
                       ),
                     );
                   },
@@ -568,31 +849,86 @@ class _CityTownHallScreenState extends State<CityTownHallScreen> {
                         snapshot.data!.snapshot.value != null) {
                       final narration = snapshot.data!.snapshot.value
                           .toString();
+
+                      // Auto-recovery: If we see KILLED/SAVED but are NOT in Day Voting, force update.
+                      // usage of addPostFrameCallback to avoid build-phase setState errors
+                      if ((narration.contains("(KILLED)") ||
+                              narration.contains("(SAVED)")) &&
+                          !_isDayVoting) {
+                        _dayPhaseNarration = narration;
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted && !_isDayVoting) {
+                            debugPrint(
+                              "Auto-recovering Day Voting State from Narration Stream",
+                            );
+                            _fetchAlivePlayers(excludeMafia: false);
+                            _listenForDayVotes();
+                            setState(() => _isDayVoting = true);
+                          }
+                        });
+                      }
+
                       return Center(
                         child: SingleChildScrollView(
-                          child: Text(
-                            narration,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              height: 1.5,
-                              fontStyle: FontStyle.italic,
-                            ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                narration,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 18,
+                                  height: 1.5,
+                                  fontStyle: FontStyle.italic,
+                                ),
+                              ),
+                              if (narration.contains("(KILLED)") ||
+                                  narration.contains("(SAVED)")) ...[
+                                const SizedBox(height: 30),
+                                ElevatedButton(
+                                  onPressed: () {
+                                    setState(() {
+                                      _isDayVoting = true;
+                                      _isMafiaVoting = false;
+                                      _isHealerVoting = false;
+                                      _isDetectiveVoting = false;
+                                      _dayPhaseNarration = narration;
+                                    });
+                                    _fetchAlivePlayers(excludeMafia: false);
+                                    _listenForDayVotes();
+                                  },
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.red,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 30,
+                                      vertical: 15,
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    "GO TO VOTE",
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       );
                     }
                     return Column(
                       mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(
+                      children: const [
+                        Icon(
                           Icons.nightlight_round,
                           size: 80,
                           color: Colors.white54,
                         ),
-                        const SizedBox(height: 30),
-                        const Text(
+                        SizedBox(height: 30),
+                        Text(
                           'WAITING FOR GOD...',
                           style: TextStyle(
                             color: Colors.white,
